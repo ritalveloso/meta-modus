@@ -31,6 +31,8 @@ const backgroundSketch = (p) => {
                 p.random(1000)
             ));
         }
+
+        frameRate(24);
     };
 
     p.draw = function () {

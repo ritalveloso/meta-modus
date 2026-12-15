@@ -32,9 +32,7 @@ renderer.setSize(
     container.clientHeight
 );
 
-renderer.setPixelRatio(
-    Math.min(window.devicePixelRatio, 2)
-);
+renderer.setPixelRatio(1);
 
 // Fundo transparente
 renderer.setClearColor(0x000000, 0);

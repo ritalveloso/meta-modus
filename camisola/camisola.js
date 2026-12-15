@@ -20,7 +20,7 @@ let rightLength = 1.0;
 const GRAB_RADIUS = 65;
 const PINCH_CLOSE = 0.30;
 const PINCH_OPEN = 0.45;
-const MOVEMENT_SMOOTHING = 0.35;
+const MOVEMENT_SMOOTHING = 0.65;
 
 let activeSleeve = null;
 let isPinching = false;
@@ -40,7 +40,9 @@ let rightEnd = null;
 let statusMessage = "A preparar a experiência...";
 
 function preload() {
-  handPose = ml5.handPose();
+  handPose = ml5.handPose({
+    maxHands: 1
+  });
 }
 
 function setup() {
