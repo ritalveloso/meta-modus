@@ -1,11 +1,10 @@
-
 import * as THREE from "three";
 
 const comprimentoEsquerda = { value: 1.0 };
 const comprimentoDireita = { value: 1.0 };
+const comprimentoTronco = { value: 1.0 };
 
 export function prepararCamisola(mesh) {
-
     const geometry = mesh.geometry;
     const positions = geometry.attributes.position;
     const skinIndex = geometry.attributes.skinIndex;
@@ -17,17 +16,13 @@ export function prepararCamisola(mesh) {
     }
 
     mesh.updateWorldMatrix(true, false);
-
     const bones = mesh.skeleton.bones;
 
     function encontrarOsso(nome) {
-        return bones.find(bone =>
-            bone.name.toLowerCase().endsWith(nome)
-        );
+        return bones.find(bone => bone.name.toLowerCase().endsWith(nome));
     }
 
     const mangas = ["l", "r"].map(lado => {
-
         const ombro = encontrarOsso("upperarm_" + lado);
         const pulso = encontrarOsso("hand_" + lado);
 
@@ -38,12 +33,10 @@ export function prepararCamisola(mesh) {
         const inicio = ombro.getWorldPosition(new THREE.Vector3());
         const fim = pulso.getWorldPosition(new THREE.Vector3());
 
-        const eixo = fim.clone().sub(inicio);
-
         return {
             lado,
             inicio,
-            eixo: eixo.normalize(),
+            eixo: fim.clone().sub(inicio).normalize(),
             valores: new Float32Array(positions.count),
             max: 0
         };
@@ -52,16 +45,12 @@ export function prepararCamisola(mesh) {
     const ponto = new THREE.Vector3();
 
     for (let i = 0; i < positions.count; i++) {
-
         ponto.fromBufferAttribute(positions, i);
         mesh.localToWorld(ponto);
 
         mangas.forEach(manga => {
-
             let pesoBraco = 0;
-
             for (let j = 0; j < 4; j++) {
-
                 const indice = skinIndex.array[i * 4 + j];
                 const peso = skinWeight.array[i * 4 + j];
                 const nome = bones[indice]?.name.toLowerCase() || "";
@@ -75,23 +64,16 @@ export function prepararCamisola(mesh) {
             }
 
             if (pesoBraco < 0.5) return;
-
-            const distancia = ponto.clone()
-                .sub(manga.inicio)
-                .dot(manga.eixo);
-
+            const distancia = ponto.clone().sub(manga.inicio).dot(manga.eixo);
             manga.valores[i] = Math.max(0, distancia);
             manga.max = Math.max(manga.max, distancia);
         });
     }
 
     const dadosMangas = new Float32Array(positions.count * 2);
-
     for (let i = 0; i < positions.count; i++) {
-
         dadosMangas[i * 2] =
             mangas[0].valores[i] / Math.max(mangas[0].max, 0.00001);
-
         dadosMangas[i * 2 + 1] =
             mangas[1].valores[i] / Math.max(mangas[1].max, 0.00001);
     }
@@ -101,20 +83,73 @@ export function prepararCamisola(mesh) {
         new THREE.BufferAttribute(dadosMangas, 2)
     );
 
+    const dadosTronco = new Float32Array(positions.count);
+    const verticesTronco = [];
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+
+    for (let i = 0; i < positions.count; i++) {
+        let pesoBraco = 0;
+        for (let j = 0; j < 4; j++) {
+            const indice = skinIndex.array[i * 4 + j];
+            const peso = skinWeight.array[i * 4 + j];
+            const nome = bones[indice]?.name.toLowerCase() || "";
+            if (/upperarm|lowerarm|forearm|hand/.test(nome)) {
+                pesoBraco += peso;
+            }
+        }
+
+        // Excluir as mangas, tal como no corte original.
+        if (pesoBraco >= 0.5) continue;
+
+        ponto.fromBufferAttribute(positions, i);
+        mesh.localToWorld(ponto);
+
+        verticesTronco.push({ index: i, y: ponto.y });
+        minY = Math.min(minY, ponto.y);
+        maxY = Math.max(maxY, ponto.y);
+        minX = Math.min(minX, ponto.x);
+        maxX = Math.max(maxX, ponto.x);
+        minZ = Math.min(minZ, ponto.z);
+        maxZ = Math.max(maxZ, ponto.z);
+    }
+
+    const alturaTronco = Math.max(maxY - minY, 0.00001);
+    verticesTronco.forEach(vertex => {
+        dadosTronco[vertex.index] = (maxY - vertex.y) / alturaTronco;
+    });
+
+    geometry.setAttribute(
+        "bodyPosition",
+        new THREE.BufferAttribute(dadosTronco, 1)
+    );
+
+    // NOVO: guardar a secção central da geometria uma única vez.
+    // Os valores em cada segmento são os mesmos usados pelo shader.
+    if (verticesTronco.length) {
+        mesh.userData.seccaoTronco = prepararSeccaoTronco(
+            mesh, dadosTronco, (minX + maxX) / 2, (minZ + maxZ) / 2
+        );
+    }
+
     function prepararMaterial(original) {
-
         const material = original.clone();
-
         material.side = THREE.DoubleSide;
 
         material.onBeforeCompile = shader => {
-
             shader.uniforms.comprimentoEsquerda = comprimentoEsquerda;
             shader.uniforms.comprimentoDireita = comprimentoDireita;
+            shader.uniforms.comprimentoTronco = comprimentoTronco;
 
             shader.vertexShader = `
                 attribute vec2 sleevePosition;
+                attribute float bodyPosition;
                 varying vec2 vSleevePosition;
+                varying float vBodyPosition;
             ` + shader.vertexShader;
 
             shader.vertexShader = shader.vertexShader.replace(
@@ -122,34 +157,31 @@ export function prepararCamisola(mesh) {
                 `
                 #include <begin_vertex>
                 vSleevePosition = sleevePosition;
+                vBodyPosition = bodyPosition;
                 `
             );
 
             shader.fragmentShader = `
                 uniform float comprimentoEsquerda;
                 uniform float comprimentoDireita;
+                uniform float comprimentoTronco;
                 varying vec2 vSleevePosition;
+                varying float vBodyPosition;
             ` + shader.fragmentShader;
 
             shader.fragmentShader = shader.fragmentShader.replace(
                 "#include <clipping_planes_fragment>",
                 `
                 #include <clipping_planes_fragment>
-
-                if (vSleevePosition.x > comprimentoEsquerda) {
-                    discard;
-                }
-
-                if (vSleevePosition.y > comprimentoDireita) {
-                    discard;
-                }
+                if (vSleevePosition.x > comprimentoEsquerda) discard;
+                if (vSleevePosition.y > comprimentoDireita) discard;
+                if (vBodyPosition > comprimentoTronco) discard;
                 `
             );
         };
 
-        material.customProgramCacheKey = () => "sleeve-cut-v1";
+        material.customProgramCacheKey = () => "garment-cut-v2";
         material.needsUpdate = true;
-
         return material;
     }
 
@@ -157,7 +189,114 @@ export function prepararCamisola(mesh) {
         ? mesh.material.map(prepararMaterial)
         : prepararMaterial(mesh.material);
 
-    console.log("Corte progressivo das mangas preparado!");
+    console.log("Corte progressivo das mangas e tronco preparado!");
+}
+
+// Interseção dos triângulos com o plano central da camisola.
+// Cada extremidade guarda o valor bodyPosition e as referências
+// aos vértices, para podermos obter o ponto 3D real durante a interação.
+function prepararSeccaoTronco(mesh, valores, centroX, centroZ) {
+    const pos = mesh.geometry.attributes.position;
+    const index = mesh.geometry.index;
+    const quantidade = index ? index.count : pos.count;
+    const xs = new Float64Array(pos.count);
+    const zs = new Float64Array(pos.count);
+    const p = new THREE.Vector3();
+
+    for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i);
+        mesh.localToWorld(p);
+        xs[i] = p.x;
+        zs[i] = p.z;
+    }
+
+    const segmentos = [];
+
+    function pontoAresta(a, b, t) {
+        return {
+            a, b, t,
+            valor: THREE.MathUtils.lerp(valores[a], valores[b], t),
+            z: THREE.MathUtils.lerp(zs[a], zs[b], t)
+        };
+    }
+
+    for (let i = 0; i + 2 < quantidade; i += 3) {
+        const ids = [
+            index ? index.getX(i) : i,
+            index ? index.getX(i + 1) : i + 1,
+            index ? index.getX(i + 2) : i + 2
+        ];
+        // Só precisamos da região que pode ser encurtada.
+        if (Math.max(...ids.map(id => valores[id])) < 0.55) continue;
+        if (ids.every(id => xs[id] > centroX) ||
+            ids.every(id => xs[id] < centroX)) continue;
+
+        const cortes = [];
+        for (let j = 0; j < 3; j++) {
+            const a = ids[j], b = ids[(j + 1) % 3];
+            const da = xs[a] - centroX;
+            const db = xs[b] - centroX;
+
+            if (da === 0) cortes.push(pontoAresta(a, b, 0));
+            if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+                cortes.push(pontoAresta(a, b, da / (da - db)));
+            }
+        }
+        // Se a secção coincide com uma aresta, os dois vértices
+        // são incluídos naturalmente.
+        for (let a = 0; a < cortes.length; a++) {
+            for (let b = a + 1; b < cortes.length; b++) {
+                segmentos.push({ a: cortes[a], b: cortes[b] });
+            }
+        }
+    }
+
+    // A câmara atual vê o modelo de +Z.
+    // Privilegiar a superfície frontal e evitar o lado de trás da roupa.
+    const frente = segmentos.filter(s => (s.a.z + s.b.z) / 2 >= centroZ);
+    return frente.length ? frente : segmentos;
+}
+
+// Obter o ponto da bainha para um valor de comprimento.
+// Se a bainha original for irregular, usa a extremidade central
+// frontal mais próxima quando esse comprimento não cruza a secção.
+export function obterPontoTronco(mesh, comprimento = comprimentoTronco.value) {
+    const segmentos = mesh.userData.seccaoTronco;
+    if (!segmentos?.length) return null;
+
+    let melhor = null;
+    let menorErro = Infinity;
+    let maiorZ = -Infinity;
+
+    for (const { a, b } of segmentos) {
+        const diferenca = b.valor - a.valor;
+        const t = Math.abs(diferenca) > 1e-8
+            ? THREE.MathUtils.clamp((comprimento - a.valor) / diferenca, 0, 1)
+            : (a.z >= b.z ? 0 : 1);
+        const valor = THREE.MathUtils.lerp(a.valor, b.valor, t);
+        const erro = Math.abs(valor - comprimento);
+        const z = THREE.MathUtils.lerp(a.z, b.z, t);
+        if (erro < menorErro - 1e-7 ||
+            (Math.abs(erro - menorErro) <= 1e-7 && z > maiorZ)) {
+            melhor = { a, b, t };
+            menorErro = erro;
+            maiorZ = z;
+        }
+    }
+
+    if (!melhor) return null;
+    const p = new THREE.Vector3();
+    const q = new THREE.Vector3();
+    // getVertexPosition inclui as transformações da malha com esqueleto.
+    function calcular(e) {
+        mesh.getVertexPosition(e.a, p);
+        mesh.getVertexPosition(e.b, q);
+        return p.clone().lerp(q, e.t);
+    }
+
+    const inicio = calcular(melhor.a);
+    const fim = calcular(melhor.b);
+    return mesh.localToWorld(inicio.lerp(fim, melhor.t));
 }
 
 export function alterarMangaEsquerda(valor) {
@@ -166,4 +305,8 @@ export function alterarMangaEsquerda(valor) {
 
 export function alterarMangaDireita(valor) {
     comprimentoDireita.value = THREE.MathUtils.clamp(valor, 0.2, 1);
+}
+
+export function alterarComprimentoTronco(valor) {
+    comprimentoTronco.value = THREE.MathUtils.clamp(valor, 0.55, 1);
 }

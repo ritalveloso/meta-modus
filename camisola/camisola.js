@@ -16,6 +16,13 @@ const MAX_LENGTH = 1.0;
 let leftLength = 1.0;
 let rightLength = 1.0;
 
+let bodyLength = 1.0;
+
+const MIN_BODY_LENGTH = 0.55;
+
+let bodyAxis = null;
+let bodyEnd = null;
+
 // Interação
 const GRAB_RADIUS = 65;
 const PINCH_CLOSE = 0.30;
@@ -71,7 +78,7 @@ function setup() {
     modelReady = true;
 
     statusMessage =
-      "Junta o polegar e o indicador para agarrar a manga.";
+      "Junta o polegar e o indicador para moldar a peça.";
 
     console.log("Deteção de mãos iniciada!");
   });
@@ -104,7 +111,7 @@ function draw() {
     indexTip = null;
 
     if (isDragging) {
-      statusMessage = "Manga fixada.";
+      statusMessage = "Comprimento fixado.";
     }
 
     isDragging = false;
@@ -161,6 +168,11 @@ function updateSleevePositions() {
       )
     };
   }
+
+  // O ponto acompanha diretamente a linha de corte 3D.
+  bodyAxis = window.obterEixoTronco?.(bodyLength) || null;
+  bodyEnd = bodyAxis ? bodyAxis.atual : null;
+
 }
 
 // =================================
@@ -176,10 +188,13 @@ function projectOnAxis(x, y, axis) {
 
   if (lengthSquared < 1) return 1;
 
-  return (
+  const t = (
     (x - axis.inicio.x) * dx +
     (y - axis.inicio.y) * dy
   ) / lengthSquared;
+
+  // Mangas: 0 a 1. Tronco: 0.55 a 1.
+  return lerp(axis.min ?? 0, axis.max ?? 1, t);
 }
 
 // =================================
@@ -244,70 +259,86 @@ function processHand() {
     isPinching = false;
   }
 
-  // Agarrar a manga
-  if (
-    isPinching &&
-    !wasPinching &&
-    !isDragging &&
-    leftEnd &&
-    rightEnd &&
-    leftAxis &&
-    rightAxis
-  ) {
+  // Agarrar um ponto de comprimento
+  if (isPinching && !wasPinching && !isDragging) {
 
-    const distanceLeft = dist(
-      handX, handY,
-      leftEnd.x, leftEnd.y
-    );
+    const options = [
+      {
+        id: "left",
+        point: leftEnd,
+        axis: leftAxis,
+        length: leftLength
+      },
+      {
+        id: "right",
+        point: rightEnd,
+        axis: rightAxis,
+        length: rightLength
+      },
+      {
+        id: "body",
+        point: bodyEnd,
+        axis: bodyAxis,
+        length: bodyLength
+      }
+    ];
 
-    const distanceRight = dist(
-      handX, handY,
-      rightEnd.x, rightEnd.y
-    );
+    let closest = null;
+    let closestDistance = GRAB_RADIUS;
 
-    if (
-      distanceLeft < GRAB_RADIUS ||
-      distanceRight < GRAB_RADIUS
-    ) {
+    for (const option of options) {
 
-      activeSleeve =
-        distanceLeft < distanceRight
-          ? "left"
-          : "right";
+      if (!option.point || !option.axis) continue;
 
-      const axis = activeSleeve === "left"
-        ? leftAxis
-        : rightAxis;
+      const distance = dist(
+        handX,
+        handY,
+        option.point.x,
+        option.point.y
+      );
 
-      const currentLength = activeSleeve === "left"
-        ? leftLength
-        : rightLength;
+      if (distance < closestDistance) {
 
-      grabOffset = currentLength -
-        projectOnAxis(handX, handY, axis);
+        closest = option;
+        closestDistance = distance;
+      }
+    }
+
+    if (closest) {
+
+      activeSleeve = closest.id;
+
+      grabOffset = closest.length -
+        projectOnAxis(handX, handY, closest.axis);
 
       isDragging = true;
 
-      statusMessage =
-        "Manga agarrada! Ajusta o comprimento.";
+      statusMessage = activeSleeve === "body"
+        ? "Peça agarrada! Ajusta o comprimento."
+        : "Manga agarrada! Ajusta o comprimento.";
     }
   }
 
-  // Arrastar a manga
+  // Arrastar o tecido
   if (isDragging && isPinching && activeSleeve) {
 
-    const axis = activeSleeve === "left"
-      ? leftAxis
-      : rightAxis;
+    const axis =
+      activeSleeve === "left" ? leftAxis :
+        activeSleeve === "right" ? rightAxis :
+          bodyAxis;
 
     if (!axis) return;
+
+    const minLength = activeSleeve === "body"
+      ? MIN_BODY_LENGTH
+      : MIN_LENGTH;
 
     let targetLength =
       projectOnAxis(handX, handY, axis) + grabOffset;
 
     targetLength = constrain(
       targetLength,
-      MIN_LENGTH,
+      minLength,
       MAX_LENGTH
     );
 
@@ -321,7 +352,7 @@ function processHand() {
 
       window.mangaEsquerda?.(leftLength);
 
-    } else {
+    } else if (activeSleeve === "right") {
 
       rightLength = lerp(
         rightLength,
@@ -330,22 +361,34 @@ function processHand() {
       );
 
       window.mangaDireita?.(rightLength);
+
+    } else if (activeSleeve === "body") {
+
+      bodyLength = lerp(
+        bodyLength,
+        targetLength,
+        MOVEMENT_SMOOTHING
+      );
+
+      window.comprimentoTronco?.(bodyLength);
     }
 
-    statusMessage =
-      "Arrasta para alongar ou encurtar a manga.";
+    statusMessage = activeSleeve === "body"
+      ? "Arrasta para cima ou para baixo."
+      : "Arrasta para alongar ou encurtar a manga.";
   }
 
-  // Largar a manga
+  // Largar o tecido
   if (!isPinching && isDragging) {
 
     isDragging = false;
     activeSleeve = null;
 
     statusMessage =
-      "Manga fixada! Podes continuar a criar.";
+      "Comprimento fixado! Podes continuar a criar.";
   }
 }
+
 
 // =================================
 // OBTER PONTOS DA MÃO
@@ -411,10 +454,7 @@ function drawSleeveIndicators() {
   );
 
   // Comprimento do tronco
-  drawSleevePoint({
-    x: centerX,
-    y: centerY + shoulderWidth * 1.35
-  }, "body");
+  drawSleevePoint(bodyEnd, "body");
 
   // Largura da manga esquerda
   drawWidthPoint(
@@ -550,14 +590,20 @@ function windowResized() {
 // =================================
 
 function resetPiece() {
+
   leftLength = 1.0;
   rightLength = 1.0;
+  bodyLength = 1.0;
+
   window.mangaEsquerda?.(1);
   window.mangaDireita?.(1);
+  window.comprimentoTronco?.(1);
+
   isDragging = false;
   isPinching = false;
   activeSleeve = null;
-  statusMessage = "Mangas reiniciadas.";
+
+  statusMessage = "Peça reiniciada.";
 }
 
 function keyPressed() {
