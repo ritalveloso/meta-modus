@@ -4,84 +4,192 @@
     box-sizing: border-box;
 }
 
+:root {
+    --ink: #2E043F;
+}
+
 body {
     width: 100%;
     height: 100vh;
     overflow: hidden;
     font-family: "Satoshi", sans-serif;
-    background: transparent;
+    color: var(--ink);
     isolation: isolate;
 }
 
-#background-container {
+#background-container,
+#scene-container {
     position: fixed;
     inset: 0;
     width: 100%;
     height: 100%;
-    z-index: 0;
     pointer-events: none;
+}
+
+#background-container {
+    z-index: 0;
     overflow: hidden;
 }
 
-#background-container canvas {
-    display: block;
-    width: 100%;
-    height: 100%;
-}
-
-#sketch-container {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 1;
-    background: transparent;
+#scene-container {
+    z-index: 10;
 }
 
 canvas {
     display: block;
 }
 
-.back-button {
+#background-container canvas,
+#scene-container canvas {
+    width: 100%;
+    height: 100%;
+}
+
+.creation-grid {
     position: fixed;
-    top: 55px;
-    left: 4%;
-    z-index: 1000;
+    inset: 0;
+    z-index: 20;
 
-    display: block;
-    width: 35px;
-    height: 35px;
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-rows: repeat(5, minmax(0, 1fr));
 
+    column-gap: 20px;
+    row-gap: 20px;
+
+    padding: 30px 50px;
+
+    width: 100%;
+    height: 100dvh;
+
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.creation-header {
+    grid-area: 1 / 2 / 2 / 8;
+    text-align: center;
+    align-self: start;
+}
+
+.creation-header h1 {
+    font-family: "Cabinet Grotesk", sans-serif;
+    font-size: clamp(28px, 4.4vw, 82px);
+    line-height: 1.05;
+    font-weight: 800;
+}
+
+#gesture-status {
+    display: table;
+    margin: 2.5vh auto 0;
+    padding: .45em .8em;
+    background: var(--ink);
+    color: #fff;
+    border-radius: 8px;
+    font-size: clamp(11px, 1.1vw, 19px);
+}
+
+.fabric-menu {
+    grid-area: 2 / 1 / 5 / 3;
+    align-self: start;
+}
+
+.color-menu {
+    grid-area: 2 / 7 / 5 / 9;
+    justify-self: end;
+    align-self: start;
+}
+
+.creation-grid h2 {
+    font-family: "Cabinet Grotesk", sans-serif;
+    font-size: clamp(19px, 2.4vw, 42px);
+    margin-bottom: 1vh;
+    font-weight: 800;
+}
+
+button {
+    font: inherit;
+    color: inherit;
     cursor: pointer;
-    transition: transform 0.2s ease;
+    pointer-events: auto;
+}
+
+.fabric-option {
+    display: flex;
+    align-items: center;
+    gap: 1vw;
+    background: none;
+    border: 0;
+    margin-bottom: 1.5vh;
+    font-weight: 700;
+    font-size: clamp(12px, 1.5vw, 25px);
+}
+
+.fabric-swatch {
+    display: block;
+    width: clamp(32px, 6vw, 105px);
+    aspect-ratio: 1;
+    border: 1.5px solid var(--ink);
+    border-radius: 4px;
+    background: #d9d3d0;
+}
+
+.color-options {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1.5vh 1.5vw;
+}
+
+.color-option {
+    width: clamp(28px, 4.5vw, 80px);
+    aspect-ratio: 1;
+    border: 1.5px solid var(--ink);
+    border-radius: 50%;
+    background: var(--swatch);
+}
+
+.fabric-option.selected .fabric-swatch,
+.color-option.selected {
+    outline: 3px solid #421CEB;
+    outline-offset: 3px;
+}
+
+.action {
+    align-self: center;
+    justify-self: start;
+    background: var(--ink);
+    color: white;
+    border: 1px solid white;
+    border-radius: 4px;
+    padding: .55em .75em;
+    font-size: clamp(11px, 1.3vw, 23px);
+    white-space: nowrap;
+}
+
+.reset-piece {
+    grid-area: 5 / 1 / 6 / 3;
+    align-self: start;
+}
+
+.try-piece {
+    grid-area: 5 / 7 / 6 / 9;
+    justify-self: end;
+    align-self: start;
+}
+
+.try-piece:disabled {
+    cursor: not-allowed;
+}
+
+.back-button {
+    grid-area: 1 / 1 / 2 / 2;
+    align-self: start;
+    justify-self: start;
+    width: clamp(22px, 2.5vw, 40px);
+    pointer-events: auto;
 }
 
 .back-button img {
     width: 100%;
-    height: 100%;
-    object-fit: contain;
     display: block;
-}
-
-.back-button:hover {
-    transform: scale(1.1);
-}
-
-/* AMBIENTE TRIDIMENSIONAL */
-
-#scene-container {
-    position: absolute;
-    inset: 0;
-
-    width: 100%;
-    height: 100%;
-
-    z-index: 10;
-    background: transparent;
-}
-
-#scene-container canvas {
-    display: block;
-    width: 100%;
-    height: 100%;
 }

@@ -21,10 +21,44 @@
 
 <body>
     <div id="background-container"></div>
-    <a href="../escolha/escolha.html" class="back-button">
-        <img src="../imagens/seta.png" alt="Voltar ao início"></a>
-    <main id="sketch-container"></main>
     <div id="scene-container"></div>
+    <main id="sketch-container" class="creation-grid">
+        <header class="creation-header">
+            <h1>A tua criação</h1>
+            <p id="gesture-status" role="status">Instruções para moldar a peça.</p>
+        </header>
+        <section class="fabric-menu" aria-label="Tecidos">
+            <h2>Tecidos</h2>
+            <button class="fabric-option selected" aria-pressed="true" data-fabric="algodao"><span
+                    class="fabric-swatch"></span>Algodão</button>
+            <button class="fabric-option" aria-pressed="false" data-fabric="linho"><span
+                    class="fabric-swatch"></span>Linho</button>
+            <button class="fabric-option" aria-pressed="false" data-fabric="malha"><span
+                    class="fabric-swatch"></span>Malha</button>
+        </section>
+        <section class="color-menu" aria-label="Cores">
+            <h2>Cores</h2>
+            <div class="color-options">
+                <button class="color-option selected" aria-pressed="true" aria-label="Bege" data-color="#B8A99C"
+                    style="--swatch:#B8A99C"></button>
+                <button class="color-option" aria-pressed="false" aria-label="Creme" data-color="#EEE7DC"
+                    style="--swatch:#EEE7DC"></button>
+                <button class="color-option" aria-pressed="false" aria-label="Preto" data-color="#363037"
+                    style="--swatch:#363037"></button>
+                <button class="color-option" aria-pressed="false" aria-label="Roxo" data-color="#421CEB"
+                    style="--swatch:#421CEB"></button>
+                <button class="color-option" aria-pressed="false" aria-label="Bordeaux" data-color="#AD0149"
+                    style="--swatch:#AD0149"></button>
+                <button class="color-option" aria-pressed="false" aria-label="Verde" data-color="#65755D"
+                    style="--swatch:#65755D"></button>
+            </div>
+        </section>
+        <button id="reset-piece" class="action reset-piece">Reiniciar a peça.</button>
+        <button id="try-piece" class="action try-piece" disabled title="Provador ainda por implementar">Experimentar a
+            peça.</button>
+        <a href="../escolha/escolha.html" class="back-button" aria-label="Voltar"><img src="../imagens/seta.png"
+                alt=""></a>
+    </main>
     <script src="camisola.js"></script>
     <script src="../background.js"></script>
     <script type="module" src="../scripts/scene3d.js"></script>

@@ -19,7 +19,7 @@ const camera = new THREE.PerspectiveCamera(
     100
 );
 
-camera.position.set(0, 0.6, 2);
+camera.position.set(0, 0.6, 2.3);
 camera.lookAt(0, 0.6, 0);
 
 const renderer = new THREE.WebGLRenderer({
@@ -119,7 +119,7 @@ loader.load(
 
         // Centrar o modelo
         manequim.position.sub(center.multiplyScalar(scale));
-        manequim.position.y -= 0.2;
+        manequim.position.y -= 0.3;
 
         console.log("Modelo humano carregado!");
     },

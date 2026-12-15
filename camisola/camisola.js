@@ -112,7 +112,6 @@ function draw() {
 
   updateSleevePositions();
 
-  drawInterface();
   drawSleeveIndicators();
   drawHandTracking();
   drawInstructions();
@@ -388,8 +387,50 @@ function getHandPoint(hand, pointName, fallbackIndex) {
 
 function drawSleeveIndicators() {
 
+  // Comprimento das mangas
   drawSleevePoint(leftEnd, "left");
   drawSleevePoint(rightEnd, "right");
+
+  if (!leftAxis || !rightAxis) return;
+
+  // Centro dos ombros
+  const centerX =
+    (leftAxis.inicio.x + rightAxis.inicio.x) / 2;
+
+  const centerY =
+    (leftAxis.inicio.y + rightAxis.inicio.y) / 2;
+
+  // Referência para as dimensões do tronco
+  const shoulderWidth = dist(
+    leftAxis.inicio.x,
+    leftAxis.inicio.y,
+    rightAxis.inicio.x,
+    rightAxis.inicio.y
+  );
+
+  // Comprimento do tronco
+  drawSleevePoint({
+    x: centerX,
+    y: centerY + shoulderWidth * 1.35
+  }, "body");
+
+  // Largura da manga esquerda
+  drawWidthPoint(
+    lerp(leftAxis.inicio.x, leftEnd.x, 0.45),
+    lerp(leftAxis.inicio.y, leftEnd.y, 0.45)
+  );
+
+  // Largura da manga direita
+  drawWidthPoint(
+    lerp(rightAxis.inicio.x, rightEnd.x, 0.45),
+    lerp(rightAxis.inicio.y, rightEnd.y, 0.45)
+  );
+
+  // Largura do tronco
+  drawWidthPoint(
+    centerX,
+    centerY + 150
+  );
 }
 
 function drawSleevePoint(point, side) {
@@ -402,15 +443,44 @@ function drawSleevePoint(point, side) {
 
   noFill();
 
-  stroke(selected ? "#421CEB" : "#FFFFFF");
+  stroke(selected ? "#421CEB" : "#2E043F");
   strokeWeight(selected ? 3 : 2);
 
   circle(point.x, point.y, selected ? 34 : 24);
 
   noStroke();
-  fill(selected ? "#421CEB" : "#FFFFFF");
+  fill(selected ? "#421CEB" : "#2E043F");
 
   circle(point.x, point.y, 7);
+
+  pop();
+}
+
+function drawWidthPoint(x, y) {
+
+  push();
+
+  translate(x, y);
+
+  rectMode(CENTER);
+
+  noFill();
+  stroke("#2E043F");
+  strokeWeight(2);
+
+  // Retângulo exterior
+  rect(0, 0, 32, 26, 4);
+
+  // Linha horizontal
+  line(-11, 0, 11, 0);
+
+  // Seta esquerda
+  line(-11, 0, -5, -6);
+  line(-11, 0, -5, 6);
+
+  // Seta direita
+  line(11, 0, 5, -6);
+  line(11, 0, 5, 6);
 
   pop();
 }
@@ -419,42 +489,11 @@ function drawSleevePoint(point, side) {
 // INTERFACE
 // =================================
 
-function drawInterface() {
-
-  noStroke();
-  textFont("Satoshi");
-  textAlign(CENTER, CENTER);
-
-  fill("#2E043F");
-
-  textStyle(BOLD);
-  textSize(24);
-
-  text("A tua criação", width / 2, 55);
-
-  textStyle(NORMAL);
-  textSize(16);
-
-  text(
-    "Molda a tua peça através dos gestos da mão",
-    width / 2,
-    88
-  );
-}
-
 function drawInstructions() {
-
-  noStroke();
-
-  textFont("Satoshi");
-  textAlign(CENTER, CENTER);
-
-  fill("#F3E8F7");
-
-  textStyle(NORMAL);
-  textSize(18);
-
-  text(statusMessage, width / 2, height - 55);
+  const status = document.getElementById("gesture-status");
+  if (status && status.textContent !== statusMessage) {
+    status.textContent = statusMessage;
+  }
 }
 
 // =================================
@@ -508,20 +547,30 @@ function windowResized() {
 // RESET
 // =================================
 
+function resetPiece() {
+  leftLength = 1.0;
+  rightLength = 1.0;
+  window.mangaEsquerda?.(1);
+  window.mangaDireita?.(1);
+  isDragging = false;
+  isPinching = false;
+  activeSleeve = null;
+  statusMessage = "Mangas reiniciadas.";
+}
+
 function keyPressed() {
+  if (key === "r" || key === "R") resetPiece();
+}
 
-  if (key === "r" || key === "R") {
+document.getElementById("reset-piece").addEventListener("click", resetPiece);
 
-    leftLength = 1.0;
-    rightLength = 1.0;
-
-    window.mangaEsquerda?.(1);
-    window.mangaDireita?.(1);
-
-    isDragging = false;
-    isPinching = false;
-    activeSleeve = null;
-
-    statusMessage = "Mangas reiniciadas.";
-  }
+// Seleção visual dos menus; materiais 3D serão ligados na próxima etapa.
+for (const selector of [".fabric-option", ".color-option"]) {
+  const options = document.querySelectorAll(selector);
+  options.forEach(option => option.addEventListener("click", () => {
+    options.forEach(item => {
+      item.classList.toggle("selected", item === option);
+      item.setAttribute("aria-pressed", String(item === option));
+    });
+  }));
 }
