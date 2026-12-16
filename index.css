@@ -21,7 +21,7 @@ body {
     left: 0;
     width: 100%;
     height: 100%;
-    z-index: -1;
+    z-index: 0;
     pointer-events: none;
     overflow: hidden;
 }
@@ -41,6 +41,7 @@ body {
     justify-content: center;
 
     color: #2E043F;
+    z-index: 1;
 }
 
 .logo {

@@ -4,6 +4,12 @@ const comprimentoEsquerda = { value: 1.0 };
 const comprimentoDireita = { value: 1.0 };
 const comprimentoTronco = { value: 1.0 };
 
+// 1 = largura original. 1.5 = até mais 50% de expansão radial.
+const larguraEsquerda = { value: 1.0 };
+const larguraDireita = { value: 1.0 };
+const MIN_LARGURA = 0.70;
+const MAX_LARGURA = 1.5;
+
 export function prepararCamisola(mesh) {
     const geometry = mesh.geometry;
     const positions = geometry.attributes.position;
@@ -33,9 +39,17 @@ export function prepararCamisola(mesh) {
         const inicio = ombro.getWorldPosition(new THREE.Vector3());
         const fim = pulso.getWorldPosition(new THREE.Vector3());
 
+        const cotovelo = encontrarOsso("lowerarm_" + lado)
+            || encontrarOsso("forearm_" + lado);
+
         return {
             lado,
             inicio,
+            fim,
+            cotovelo: cotovelo
+                ? cotovelo.getWorldPosition(new THREE.Vector3())
+                : null,
+            pesos: new Float32Array(positions.count),
             eixo: fim.clone().sub(inicio).normalize(),
             valores: new Float32Array(positions.count),
             max: 0
@@ -63,6 +77,7 @@ export function prepararCamisola(mesh) {
                 }
             }
 
+            manga.pesos[i] = pesoBraco;
             if (pesoBraco < 0.5) return;
             const distancia = ponto.clone().sub(manga.inicio).dot(manga.eixo);
             manga.valores[i] = Math.max(0, distancia);
@@ -82,6 +97,10 @@ export function prepararCamisola(mesh) {
         "sleevePosition",
         new THREE.BufferAttribute(dadosMangas, 2)
     );
+
+    // NOVO: preparar a direção de expansão de cada vértice da manga.
+    // O cálculo é feito uma só vez; o shader aplica a largura na GPU.
+    prepararLarguraMangas(mesh, mangas);
 
     const dadosTronco = new Float32Array(positions.count);
     const verticesTronco = [];
@@ -144,10 +163,16 @@ export function prepararCamisola(mesh) {
             shader.uniforms.comprimentoEsquerda = comprimentoEsquerda;
             shader.uniforms.comprimentoDireita = comprimentoDireita;
             shader.uniforms.comprimentoTronco = comprimentoTronco;
+            shader.uniforms.larguraEsquerda = larguraEsquerda;
+            shader.uniforms.larguraDireita = larguraDireita;
 
             shader.vertexShader = `
                 attribute vec2 sleevePosition;
                 attribute float bodyPosition;
+                attribute vec3 mangaOffsetEsquerda;
+                attribute vec3 mangaOffsetDireita;
+                uniform float larguraEsquerda;
+                uniform float larguraDireita;
                 varying vec2 vSleevePosition;
                 varying float vBodyPosition;
             ` + shader.vertexShader;
@@ -156,6 +181,11 @@ export function prepararCamisola(mesh) {
                 "#include <begin_vertex>",
                 `
                 #include <begin_vertex>
+
+                // Expansão radial, sem alterar os valores usados no corte.
+                transformed += mangaOffsetEsquerda * (larguraEsquerda - 1.0);
+                transformed += mangaOffsetDireita * (larguraDireita - 1.0);
+
                 vSleevePosition = sleevePosition;
                 vBodyPosition = bodyPosition;
                 `
@@ -180,7 +210,7 @@ export function prepararCamisola(mesh) {
             );
         };
 
-        material.customProgramCacheKey = () => "garment-cut-v2";
+        material.customProgramCacheKey = () => "garment-cut-width-v3";
         material.needsUpdate = true;
         return material;
     }
@@ -190,6 +220,88 @@ export function prepararCamisola(mesh) {
         : prepararMaterial(mesh.material);
 
     console.log("Corte progressivo das mangas e tronco preparado!");
+}
+
+// Expansão radial em torno do eixo do braço, com transição no ombro.
+function prepararLarguraMangas(mesh, mangas) {
+    const pos = mesh.geometry.attributes.position;
+    const ponto = new THREE.Vector3();
+    const radial = new THREE.Vector3();
+    const candidato = new THREE.Vector3();
+    const centro = new THREE.Vector3();
+    const inversa = new THREE.Matrix3().setFromMatrix4(
+        mesh.matrixWorld.clone().invert()
+    );
+
+    for (const manga of mangas) {
+        const offsets = new Float32Array(pos.count * 3);
+        const pontos = manga.cotovelo
+            ? [manga.inicio, manga.cotovelo, manga.fim]
+            : [manga.inicio, manga.fim];
+
+        const segmentos = [];
+        for (let j = 0; j + 1 < pontos.length; j++) {
+            const direcao = pontos[j + 1].clone().sub(pontos[j]);
+            const comprimento = direcao.length();
+            if (comprimento > 1e-8) {
+                segmentos.push({
+                    inicio: pontos[j],
+                    direcao: direcao.divideScalar(comprimento),
+                    comprimento
+                });
+            }
+        }
+
+        for (let i = 0; i < pos.count; i++) {
+            const peso = manga.pesos[i];
+            if (peso < 0.5 || !segmentos.length) continue;
+
+            // Evitar que a expansão de uma manga deforme o tronco.
+            const influencia = THREE.MathUtils.smoothstep(peso, 0.5, 0.85);
+            const longitudinal = manga.valores[i] / Math.max(manga.max, 1e-8);
+            const transicao = THREE.MathUtils.smoothstep(longitudinal, 0, 0.18);
+            if (influencia * transicao <= 0) continue;
+
+            ponto.fromBufferAttribute(pos, i);
+            mesh.localToWorld(ponto);
+
+            // Escolher o segmento do braço mais próximo (braço ou antebraço).
+            let melhor = null;
+            let menorDistancia = Infinity;
+            let melhorProjecao = 0;
+            for (const segmento of segmentos) {
+                const projecao = candidato.copy(ponto)
+                    .sub(segmento.inicio).dot(segmento.direcao);
+                centro.copy(segmento.inicio).addScaledVector(
+                    segmento.direcao,
+                    THREE.MathUtils.clamp(projecao, 0, segmento.comprimento)
+                );
+                const distancia = centro.distanceToSquared(ponto);
+                if (distancia < menorDistancia) {
+                    menorDistancia = distancia;
+                    melhor = segmento;
+                    melhorProjecao = projecao;
+                }
+            }
+
+            // Usar o eixo infinito do segmento escolhido: a expansão
+            // é perpendicular ao braço e não desloca a manga em comprimento.
+            centro.copy(melhor.inicio).addScaledVector(
+                melhor.direcao, melhorProjecao
+            );
+            radial.copy(ponto).sub(centro)
+                .multiplyScalar(influencia * transicao)
+                .applyMatrix3(inversa);
+
+            offsets[i * 3] = radial.x;
+            offsets[i * 3 + 1] = radial.y;
+            offsets[i * 3 + 2] = radial.z;
+        }
+
+        const nome = manga.lado === "l"
+            ? "mangaOffsetEsquerda" : "mangaOffsetDireita";
+        mesh.geometry.setAttribute(nome, new THREE.BufferAttribute(offsets, 3));
+    }
 }
 
 // Interseção dos triângulos com o plano central da camisola.
@@ -309,4 +421,14 @@ export function alterarMangaDireita(valor) {
 
 export function alterarComprimentoTronco(valor) {
     comprimentoTronco.value = THREE.MathUtils.clamp(valor, 0.55, 1);
+}
+
+
+// Controlos independentes das larguras.
+export function alterarLarguraMangaEsquerda(valor) {
+    larguraEsquerda.value = THREE.MathUtils.clamp(valor, MIN_LARGURA, MAX_LARGURA);
+}
+
+export function alterarLarguraMangaDireita(valor) {
+    larguraDireita.value = THREE.MathUtils.clamp(valor, MIN_LARGURA, MAX_LARGURA);
 }

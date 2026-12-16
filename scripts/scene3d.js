@@ -7,6 +7,8 @@ import {
     alterarMangaEsquerda,
     alterarMangaDireita,
     alterarComprimentoTronco,
+    alterarLarguraMangaEsquerda,
+    alterarLarguraMangaDireita,
     obterPontoTronco
 } from "./garment.js";
 
@@ -101,6 +103,8 @@ window.addEventListener("resize", () => {
 window.mangaEsquerda = alterarMangaEsquerda;
 window.mangaDireita = alterarMangaDireita;
 window.comprimentoTronco = alterarComprimentoTronco;
+window.larguraMangaEsquerda = alterarLarguraMangaEsquerda;
+window.larguraMangaDireita = alterarLarguraMangaDireita;
 
 function projetarPonto(pos, rect) {
     pos.project(camera);

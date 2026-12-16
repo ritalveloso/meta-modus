@@ -32,7 +32,7 @@ const backgroundSketch = (p) => {
             ));
         }
 
-        frameRate(24);
+        p.frameRate(24);
     };
 
     p.draw = function () {
