@@ -8,6 +8,9 @@ const comprimentoTronco = { value: 1.0 };
 const larguraEsquerda = { value: 1.0 };
 const larguraDireita = { value: 1.0 };
 const MIN_LARGURA = 0.70;
+const larguraTronco = { value: 1.0 };
+const MIN_LARGURA_TRONCO = 0.90;
+const MAX_LARGURA_TRONCO = 1.5;
 const MAX_LARGURA = 1.5;
 
 export function prepararCamisola(mesh) {
@@ -147,6 +150,10 @@ export function prepararCamisola(mesh) {
         new THREE.BufferAttribute(dadosTronco, 1)
     );
 
+    // Preparar a expansão horizontal e em profundidade do tronco.
+    // Mantém a altura dos vértices e suaviza a ligação aos ombros/mangas.
+    prepararLarguraTronco(mesh, mangas, minY, maxY, minX, maxX, minZ, maxZ);
+
     // NOVO: guardar a secção central da geometria uma única vez.
     // Os valores em cada segmento são os mesmos usados pelo shader.
     if (verticesTronco.length) {
@@ -165,12 +172,15 @@ export function prepararCamisola(mesh) {
             shader.uniforms.comprimentoTronco = comprimentoTronco;
             shader.uniforms.larguraEsquerda = larguraEsquerda;
             shader.uniforms.larguraDireita = larguraDireita;
+            shader.uniforms.larguraTronco = larguraTronco;
 
             shader.vertexShader = `
                 attribute vec2 sleevePosition;
                 attribute float bodyPosition;
                 attribute vec3 mangaOffsetEsquerda;
                 attribute vec3 mangaOffsetDireita;
+                attribute vec3 troncoOffset;
+                uniform float larguraTronco;
                 uniform float larguraEsquerda;
                 uniform float larguraDireita;
                 varying vec2 vSleevePosition;
@@ -185,6 +195,7 @@ export function prepararCamisola(mesh) {
                 // Expansão radial, sem alterar os valores usados no corte.
                 transformed += mangaOffsetEsquerda * (larguraEsquerda - 1.0);
                 transformed += mangaOffsetDireita * (larguraDireita - 1.0);
+                transformed += troncoOffset * (larguraTronco - 1.0);
 
                 vSleevePosition = sleevePosition;
                 vBodyPosition = bodyPosition;
@@ -210,7 +221,7 @@ export function prepararCamisola(mesh) {
             );
         };
 
-        material.customProgramCacheKey = () => "garment-cut-width-v3";
+        material.customProgramCacheKey = () => "garment-cut-width-body-v4";
         material.needsUpdate = true;
         return material;
     }
@@ -304,6 +315,79 @@ function prepararLarguraMangas(mesh, mangas) {
     }
 }
 
+// Deformação radial na secção horizontal X/Z do tronco.
+function prepararLarguraTronco(mesh, mangas, minY, maxY, minX, maxX, minZ, maxZ) {
+    const pos = mesh.geometry.attributes.position;
+    const offsets = new Float32Array(pos.count * 3);
+    const centroX = (minX + maxX) / 2;
+    const centroZ = (minZ + maxZ) / 2;
+    const altura = Math.max(maxY - minY, 1e-8);
+    const p = new THREE.Vector3();
+    const deslocamento = new THREE.Vector3();
+    const inversa = new THREE.Matrix3().setFromMatrix4(
+        mesh.matrixWorld.clone().invert()
+    );
+
+    if (Number.isFinite(centroX) && Number.isFinite(centroZ) &&
+        Number.isFinite(altura) && Number.isFinite(maxY)) {
+        for (let i = 0; i < pos.count; i++) {
+            const pesoBraco = mangas[0].pesos[i] + mangas[1].pesos[i];
+            // Não deslocar a manga: apenas a zona de transição ao tronco.
+            const influencia = 1 - THREE.MathUtils.smoothstep(pesoBraco, 0.15, 0.5);
+            if (influencia <= 0) continue;
+
+            p.fromBufferAttribute(pos, i);
+            mesh.localToWorld(p);
+            const longitudinal = (maxY - p.y) / altura;
+            // Gola e ombros mantêm a forma; expansão aumenta rumo à bainha.
+            const transicao = THREE.MathUtils.smoothstep(longitudinal, 0.08, 0.42);
+            const peso = influencia * transicao;
+
+            deslocamento.set(
+                (p.x - centroX) * peso,
+                0,
+                (p.z - centroZ) * peso
+            ).applyMatrix3(inversa);
+
+            offsets[i * 3] = deslocamento.x;
+            offsets[i * 3 + 1] = deslocamento.y;
+            offsets[i * 3 + 2] = deslocamento.z;
+        }
+    }
+
+    mesh.geometry.setAttribute("troncoOffset", new THREE.BufferAttribute(offsets, 3));
+}
+
+// Calcular no CPU a mesma deformação que o shader aplica no GPU.
+// Assim os indicadores seguem a superfície mesmo quando a largura muda.
+function obterVerticeDeformado(mesh, indice, destino) {
+    mesh.getVertexPosition(indice, destino);
+    const attrs = mesh.geometry.attributes;
+    const offset = new THREE.Vector3();
+    const temporario = new THREE.Vector3();
+
+    for (const [nome, valor] of [
+        ["mangaOffsetEsquerda", larguraEsquerda.value],
+        ["mangaOffsetDireita", larguraDireita.value],
+        ["troncoOffset", larguraTronco.value]
+    ]) {
+        const attr = attrs[nome];
+        if (!attr || valor === 1) continue;
+        temporario.fromBufferAttribute(attr, indice);
+        offset.addScaledVector(temporario, valor - 1);
+    }
+
+    if (offset.lengthSq() > 0) {
+        // A deformação precede o skinning no shader.
+        // Aplicar apenas a componente linear do skinning ao deslocamento.
+        const zero = mesh.applyBoneTransform(indice, new THREE.Vector3());
+        mesh.applyBoneTransform(indice, offset);
+        destino.add(offset.sub(zero));
+    }
+
+    return destino;
+}
+
 // Interseção dos triângulos com o plano central da camisola.
 // Cada extremidade guarda o valor bodyPosition e as referências
 // aos vértices, para podermos obter o ponto 3D real durante a interação.
@@ -338,8 +422,8 @@ function prepararSeccaoTronco(mesh, valores, centroX, centroZ) {
             index ? index.getX(i + 1) : i + 1,
             index ? index.getX(i + 2) : i + 2
         ];
-        // Só precisamos da região que pode ser encurtada.
-        if (Math.max(...ids.map(id => valores[id])) < 0.55) continue;
+        // Incluir também a zona central para o indicador da largura.
+        if (Math.max(...ids.map(id => valores[id])) < 0.25) continue;
         if (ids.every(id => xs[id] > centroX) ||
             ids.every(id => xs[id] < centroX)) continue;
 
@@ -401,8 +485,8 @@ export function obterPontoTronco(mesh, comprimento = comprimentoTronco.value) {
     const q = new THREE.Vector3();
     // getVertexPosition inclui as transformações da malha com esqueleto.
     function calcular(e) {
-        mesh.getVertexPosition(e.a, p);
-        mesh.getVertexPosition(e.b, q);
+        obterVerticeDeformado(mesh, e.a, p);
+        obterVerticeDeformado(mesh, e.b, q);
         return p.clone().lerp(q, e.t);
     }
 
@@ -431,4 +515,12 @@ export function alterarLarguraMangaEsquerda(valor) {
 
 export function alterarLarguraMangaDireita(valor) {
     larguraDireita.value = THREE.MathUtils.clamp(valor, MIN_LARGURA, MAX_LARGURA);
+}
+
+
+// Largura do tronco, independente do comprimento e das mangas.
+export function alterarLarguraTronco(valor) {
+    larguraTronco.value = THREE.MathUtils.clamp(
+        valor, MIN_LARGURA_TRONCO, MAX_LARGURA_TRONCO
+    );
 }

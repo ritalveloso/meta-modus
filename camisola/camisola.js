@@ -17,6 +17,8 @@ let rightLength = 1.0;
 
 // Larguras independentes das mangas.
 const MIN_WIDTH = 0.70;
+const MIN_BODY_WIDTH = 0.90;
+const MAX_BODY_WIDTH = 1.5;
 const MAX_WIDTH = 1.5;
 // Variação da distância entre as mãos (píxeis na câmara de 640px).
 // Menor valor = gesto mais sensível.
@@ -24,6 +26,8 @@ const WIDTH_DISTANCE_PIXELS = 100;
 const WIDTH_SMOOTHING = 0.85;
 let leftWidth = 1.0;
 let rightWidth = 1.0;
+let bodyWidth = 1.0;
+let bodyWidthPoint = null;
 let leftWidthPoint = null;
 let rightWidthPoint = null;
 
@@ -177,6 +181,7 @@ function updateSleevePositions() {
   // O ponto acompanha diretamente a linha de corte 3D.
   bodyAxis = window.obterEixoTronco?.(bodyLength) || null;
   bodyEnd = bodyAxis ? bodyAxis.atual : null;
+  bodyWidthPoint = bodyAxis?.largura || null;
 
 }
 
@@ -212,7 +217,7 @@ function getWidthPoint(axis, end) {
 }
 
 function isWidthControl(id) {
-  return id === "widthLeft" || id === "widthRight";
+  return id === "widthLeft" || id === "widthRight" || id === "widthBody";
 }
 
 // =================================
@@ -287,6 +292,7 @@ function trackedHand(id) {
 }
 
 function currentWidth(id) {
+  if (id === "widthBody") return bodyWidth;
   return id === "widthLeft" ? leftWidth : rightWidth;
 }
 
@@ -348,16 +354,21 @@ function processHand() {
     }
 
     const delta = handDistance(first, second) - initialDistance;
+    const minWidth = activeSleeve === "widthBody" ? MIN_BODY_WIDTH : MIN_WIDTH;
+    const maxWidth = activeSleeve === "widthBody" ? MAX_BODY_WIDTH : MAX_WIDTH;
     const target = constrain(
-      initialWidth + delta * (MAX_WIDTH - MIN_WIDTH) / WIDTH_DISTANCE_PIXELS,
-      MIN_WIDTH, MAX_WIDTH
+      initialWidth + delta * (maxWidth - minWidth) / WIDTH_DISTANCE_PIXELS,
+      minWidth, maxWidth
     );
     if (activeSleeve === "widthLeft") {
       leftWidth = lerp(leftWidth, target, WIDTH_SMOOTHING);
       window.larguraMangaEsquerda?.(leftWidth);
-    } else {
+    } else if (activeSleeve === "widthRight") {
       rightWidth = lerp(rightWidth, target, WIDTH_SMOOTHING);
       window.larguraMangaDireita?.(rightWidth);
+    } else if (activeSleeve === "widthBody") {
+      bodyWidth = lerp(bodyWidth, target, WIDTH_SMOOTHING);
+      window.larguraTronco?.(bodyWidth);
     }
     return;
   }
@@ -401,7 +412,8 @@ function processHand() {
     { id: "right", point: rightEnd, axis: rightAxis, value: rightLength },
     { id: "body", point: bodyEnd, axis: bodyAxis, value: bodyLength },
     { id: "widthLeft", point: leftWidthPoint },
-    { id: "widthRight", point: rightWidthPoint }
+    { id: "widthRight", point: rightWidthPoint },
+    { id: "widthBody", point: bodyWidthPoint }
   ];
 
   let closest = null;
@@ -517,11 +529,10 @@ function drawSleeveIndicators() {
     drawWidthPoint(rightWidthPoint.x, rightWidthPoint.y, "widthRight");
   }
 
-  // Largura do tronco
-  drawWidthPoint(
-    centerX,
-    centerY + 150
-  );
+  // Largura do tronco: acompanha o tecido e fica ativa com duas mãos.
+  if (bodyWidthPoint) {
+    drawWidthPoint(bodyWidthPoint.x, bodyWidthPoint.y, "widthBody");
+  }
 }
 
 function drawSleevePoint(point, side) {
@@ -645,7 +656,9 @@ function resetPiece() {
   bodyLength = 1.0;
   leftWidth = 1.0;
   rightWidth = 1.0;
+  bodyWidth = 1.0;
 
+  window.larguraTronco?.(1);
   window.larguraMangaEsquerda?.(1);
   window.larguraMangaDireita?.(1);
   window.mangaEsquerda?.(1);

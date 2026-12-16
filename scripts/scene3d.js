@@ -9,6 +9,7 @@ import {
     alterarComprimentoTronco,
     alterarLarguraMangaEsquerda,
     alterarLarguraMangaDireita,
+    alterarLarguraTronco,
     obterPontoTronco
 } from "./garment.js";
 
@@ -105,6 +106,7 @@ window.mangaDireita = alterarMangaDireita;
 window.comprimentoTronco = alterarComprimentoTronco;
 window.larguraMangaEsquerda = alterarLarguraMangaEsquerda;
 window.larguraMangaDireita = alterarLarguraMangaDireita;
+window.larguraTronco = alterarLarguraTronco;
 
 function projetarPonto(pos, rect) {
     pos.project(camera);
@@ -141,6 +143,8 @@ window.obterEixoTronco = function (comprimento) {
     const inicio = obterPontoTronco(camisola, 0.55);
     const fim = obterPontoTronco(camisola, 1);
     const atual = obterPontoTronco(camisola, comprimento);
+    // Indicador no centro da parte visível do tronco.
+    const largura = obterPontoTronco(camisola, comprimento * 0.55);
 
     if (!inicio || !fim || !atual) return null;
     const rect = renderer.domElement.getBoundingClientRect();
@@ -149,6 +153,7 @@ window.obterEixoTronco = function (comprimento) {
         inicio: projetarPonto(inicio, rect),
         fim: projetarPonto(fim, rect),
         atual: projetarPonto(atual, rect),
+        largura: largura ? projetarPonto(largura, rect) : null,
         min: 0.55,
         max: 1
     };
