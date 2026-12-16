@@ -1,6 +1,7 @@
 let video;
 let handPose;
 let hands = [];
+let ultimoResultadoMaos = 0;
 
 let modelReady = false;
 let cameraReady = false;
@@ -17,7 +18,7 @@ let rightLength = 1.0;
 
 // Larguras independentes das mangas.
 const MIN_WIDTH = 0.70;
-const MIN_BODY_WIDTH = 0.90;
+const MIN_BODY_WIDTH = 0.85;
 const MAX_BODY_WIDTH = 1.5;
 const MAX_WIDTH = 1.5;
 // Variação da distância entre as mãos (píxeis na câmara de 640px).
@@ -97,7 +98,7 @@ function setup() {
     modelReady = true;
 
     statusMessage =
-      "Uma mão para o comprimento. Duas mãos para a largura.";
+      "Mantém o indicador sobre um tecido para o escolher.";
 
     console.log("Deteção de mãos iniciada!");
   });
@@ -108,6 +109,7 @@ function setup() {
 
 function gotHands(results) {
   hands = results || [];
+  ultimoResultadoMaos = performance.now();
 }
 
 // =================================
@@ -126,7 +128,9 @@ function draw() {
 
   updateSleevePositions();
 
+  updateFabricDwell();
   drawSleeveIndicators();
+  drawFabricDwell();
   drawHandTracking();
   drawInstructions();
 }
@@ -404,9 +408,12 @@ function processHand() {
   }
 
   // Só um novo gesto de pinça pode selecionar um indicador.
-  const newPinches = pinching.filter(hand => !hand.wasPinching);
+  const newPinches = pinching.filter(hand =>
+    !hand.wasPinching && !encontrarTecidoNaPosicao(hand.x, hand.y)
+  );
   if (!newPinches.length) return;
 
+  // O menu de tecidos usa permanência do indicador, nunca pinça.
   const options = [
     { id: "left", point: leftEnd, axis: leftAxis, value: leftLength },
     { id: "right", point: rightEnd, axis: rightAxis, value: rightLength },
@@ -671,7 +678,11 @@ function resetPiece() {
   secondaryHandId = null;
   gestureMode = "waitRelease";
 
+  resetFabricDwell();
   statusMessage = "Peça reiniciada.";
+  if (botoesTecidos.some(botao => !botao.disabled)) {
+    selecionarTecido(TECIDO_INICIAL);
+  }
 }
 
 function keyPressed() {
@@ -680,13 +691,203 @@ function keyPressed() {
 
 document.getElementById("reset-piece").addEventListener("click", resetPiece);
 
-// Seleção visual dos menus; materiais 3D serão ligados na próxima etapa.
-for (const selector of [".fabric-option", ".color-option"]) {
-  const options = document.querySelectorAll(selector);
-  options.forEach(option => option.addEventListener("click", () => {
-    options.forEach(item => {
-      item.classList.toggle("selected", item === option);
-      item.setAttribute("aria-pressed", String(item === option));
-    });
-  }));
+// =================================
+// SELEÇÃO DOS TECIDOS
+// =================================
+const botoesTecidos = Array.from(document.querySelectorAll(".fabric-option"));
+const TECIDO_INICIAL = botoesTecidos.find(b => b.classList.contains("selected"))
+  ?.dataset.fabric || "algodao";
+
+let tecidoSelecionado = null;
+let pedidoTecido = 0;
+
+// Tempo de permanência, duração do contorno e tolerância de deteção.
+// Mede-se o tempo real, sem depender dos FPS da câmara.
+const FABRIC_DWELL_MS = 1500; //tempo p/ completar o contorno
+const FABRIC_TRACKING_TIMEOUT_MS = 600;
+const FABRIC_HOVER_MARGIN = 5;
+let fabricHover = null;
+let fabricHoverStart = 0;
+let fabricProgress = 0;
+let fabricConfirmed = false;
+
+function atualizarSelecaoTecido() {
+  botoesTecidos.forEach(botao => {
+    const selecionado = botao.dataset.fabric === tecidoSelecionado;
+    botao.classList.toggle("selected", selecionado);
+    botao.setAttribute("aria-pressed", String(selecionado));
+  });
 }
+
+function encontrarTecidoNaPosicao(x, y) {
+  // Primeiro tentar a área exata; depois a margem mais próxima.
+  let candidato = null;
+  let menorDistancia = Infinity;
+  for (const botao of botoesTecidos) {
+    if (botao.disabled) continue;
+    const rect = botao.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const dx = Math.max(rect.left - x, 0, x - rect.right);
+    const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+    const distancia = Math.hypot(dx, dy);
+    if (distancia === 0) return botao;
+    if (distancia <= FABRIC_HOVER_MARGIN && distancia < menorDistancia) {
+      candidato = botao;
+      menorDistancia = distancia;
+    }
+  }
+  return candidato;
+}
+
+function resetFabricDwell() {
+  fabricHover = null;
+  fabricHoverStart = 0;
+  fabricProgress = 0;
+  fabricConfirmed = false;
+}
+
+function updateFabricDwell() {
+  const agora = performance.now();
+
+  // Não iniciar seleções enquanto existe uma pinça ou um gesto de modelação.
+  // Também cancelar se a deteção deixou de receber fotogramas recentes.
+  if (!modelReady || !cameraReady || gestureMode !== "idle" ||
+      agora - ultimoResultadoMaos > FABRIC_TRACKING_TIMEOUT_MS ||
+      handTracks.some(hand => hand.pinching)) {
+    resetFabricDwell();
+    return;
+  }
+
+  // Usar a ponta do indicador (não o ponto médio da pinça).
+  const opcoes = new Set();
+  for (const hand of handTracks) {
+    const x = map(hand.index.x, 0, CAM_W, width, 0);
+    const y = map(hand.index.y, 0, CAM_H, 0, height);
+    const opcao = encontrarTecidoNaPosicao(x, y);
+    if (opcao) opcoes.add(opcao);
+  }
+
+  // Se duas mãos apontarem para opções distintas, não escolher nenhuma.
+  if (opcoes.size !== 1) {
+    resetFabricDwell();
+    return;
+  }
+
+  const opcao = opcoes.values().next().value;
+  if (opcao !== fabricHover) {
+    resetFabricDwell();
+    fabricHover = opcao;
+    fabricHoverStart = agora;
+  }
+
+  if (fabricConfirmed) return;
+  fabricProgress = constrain((agora - fabricHoverStart) / FABRIC_DWELL_MS, 0, 1);
+
+  if (fabricProgress >= 1) {
+    fabricConfirmed = true;
+    // Aplicar apenas uma vez, mesmo que o indicador permaneça na opção.
+    selecionarTecido(opcao.dataset.fabric);
+  }
+}
+
+// Desenhar o contorno sobre o botão existente, no canvas de interação.
+// O percurso avança continuamente desde o canto superior esquerdo.
+function drawFabricDwell() {
+  if (!fabricHover || fabricProgress <= 0) return;
+  const rect = fabricHover.getBoundingClientRect();
+  const espaco = 5;
+  const x = rect.left - espaco;
+  const y = rect.top - espaco;
+  const w = rect.width + espaco * 2;
+  const h = rect.height + espaco * 2;
+  const r = Math.min(7, w / 2, h / 2);
+
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.beginPath();
+  const temRoundRect = typeof ctx.roundRect === "function";
+  if (temRoundRect) ctx.roundRect(x, y, w, h, r);
+  else ctx.rect(x, y, w, h);
+
+  const perimetro = 2 * (w + h) - (temRoundRect ? (8 - 2 * Math.PI) * r : 0);
+  ctx.strokeStyle = "#2E043F";
+  ctx.lineWidth = 3.5;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  if (fabricProgress < 1) {
+    ctx.setLineDash([perimetro, perimetro]);
+    ctx.lineDashOffset = perimetro * (1 - fabricProgress);
+  } else {
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+  }
+
+  ctx.stroke();
+  ctx.restore();
+}
+
+function estadoTecido(mensagem) {
+  if (gestureMode === "idle" || gestureMode === "waitRelease") {
+    statusMessage = mensagem;
+    drawInstructions();
+  }
+}
+
+async function selecionarTecido(id) {
+  if (!window.alterarTecido || !window.catalogoTecidos?.[id]) return;
+  const pedido = ++pedidoTecido;
+  const nome = window.catalogoTecidos[id].nome;
+  estadoTecido("A carregar " + nome.toLowerCase() + "…");
+
+  botoesTecidos.forEach(botao => {
+    botao.setAttribute("aria-busy", String(botao.dataset.fabric === id));
+  });
+  try {
+    const aplicado = await window.alterarTecido(id);
+    if (pedido !== pedidoTecido || !aplicado) return;
+    tecidoSelecionado = id;
+    atualizarSelecaoTecido();
+    estadoTecido(nome + " selecionado.");
+  } catch (error) {
+    if (pedido !== pedidoTecido) return;
+    console.error("Erro ao aplicar tecido:", id, error);
+    estadoTecido("Não foi possível carregar " + nome.toLowerCase() + ".");
+    // A seleção anterior e o material existente são preservados.
+  } finally {
+    if (pedido === pedidoTecido) {
+      botoesTecidos.forEach(botao => botao.removeAttribute("aria-busy"));
+    }
+  }
+}
+
+botoesTecidos.forEach(botao => {
+  botao.disabled = true;
+  botao.addEventListener("click", () => selecionarTecido(botao.dataset.fabric));
+});
+atualizarSelecaoTecido();
+
+document.addEventListener("camisola-pronta", () => {
+  botoesTecidos.forEach(botao => {
+    const tecido = window.catalogoTecidos?.[botao.dataset.fabric];
+    const amostra = botao.querySelector(".fabric-swatch");
+    if (tecido && amostra) {
+      amostra.style.backgroundImage = 'url("' + tecido.imagem + '")';
+      amostra.style.backgroundSize = "cover";
+      amostra.style.backgroundPosition = "center";
+    }
+    botao.disabled = !tecido;
+  });
+
+  // Respeitar o tecido inicialmente selecionado no HTML.
+  selecionarTecido(TECIDO_INICIAL);
+});
+
+// O menu das cores mantém-se visual até à próxima fase.
+const botoesCores = document.querySelectorAll(".color-option");
+botoesCores.forEach(option => option.addEventListener("click", () => {
+  botoesCores.forEach(item => {
+    item.classList.toggle("selected", item === option);
+    item.setAttribute("aria-pressed", String(item === option));
+  });
+}));

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { criarGestorTecidos, obterCatalogoTecidos } from "./tecidos.js";
 
 import {
     prepararCamisola,
@@ -44,6 +45,11 @@ loader.setDRACOLoader(dracoLoader);
 
 let manequim;
 let camisola;
+const malhasCamisola = [];
+const gestorTecidos = criarGestorTecidos();
+
+window.catalogoTecidos = obterCatalogoTecidos();
+window.alterarTecido = id => gestorTecidos.selecionar(malhasCamisola, id);
 
 loader.load(
     "../modelos/manequim_camisola_corte.glb",
@@ -66,6 +72,7 @@ loader.load(
                 prepararCamisola(object);
                 // Guardar a referência para evitar procurar a malha em cada frame.
                 camisola = object;
+                malhasCamisola.push(object);
             }
         });
 
@@ -80,6 +87,9 @@ loader.load(
         manequim.updateMatrixWorld(true);
 
         console.log("Modelo humano carregado!");
+        if (malhasCamisola.length) {
+            document.dispatchEvent(new Event("camisola-pronta"));
+        }
     },
     undefined,
     function (error) {
