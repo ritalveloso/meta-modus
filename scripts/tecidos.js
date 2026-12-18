@@ -111,6 +111,7 @@ export function criarGestorTecidos() {
     const loader = new THREE.TextureLoader();
     const cache = new Map();
     let pedidoAtual = 0;
+    let corAtual = "#F2E6D5";
 
     async function carregarMapa(caminho, repeticao, cor = false) {
 
@@ -198,7 +199,7 @@ export function criarGestorTecidos() {
             material.metalnessMap = null;
             material.metalness = 0;
             material.roughness = mapas.roughness ? 1 : mapas.conf.rugosidade;
-            material.color.set("#F2E6D5");
+            material.color.set(corAtual);
             if (material.normalScale) material.normalScale.set(1, 1);
             material.needsUpdate = true;
         }
@@ -206,5 +207,37 @@ export function criarGestorTecidos() {
         return true;
     }
 
-    return { selecionar };
+    function alterarCor(malhas, cor) {
+
+    if (!malhas.length) return false;
+
+    // Validar o código HEX
+    if (!/^#[0-9A-Fa-f]{6}$/.test(cor)) {
+        return false;
+    }
+
+    // Guardar a cor escolhida
+    corAtual = cor;
+
+    const materiais = new Set();
+
+    for (const mesh of malhas) {
+
+        const lista = Array.isArray(mesh.material)
+            ? mesh.material
+            : [mesh.material];
+
+        lista.forEach(material => materiais.add(material));
+    }
+
+    // Aplicar a cor mantendo a textura existente
+    for (const material of materiais) {
+
+        material.color.set(corAtual);
+    }
+
+    return true;
+}
+
+return { selecionar, alterarCor };
 }

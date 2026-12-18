@@ -657,7 +657,6 @@ function windowResized() {
 // =================================
 
 function resetPiece() {
-
   leftLength = 1.0;
   rightLength = 1.0;
   bodyLength = 1.0;
@@ -679,6 +678,9 @@ function resetPiece() {
   gestureMode = "waitRelease";
 
   resetFabricDwell();
+
+  selecionarCor(BOTAO_COR_INICIAL, false);
+
   statusMessage = "Peça reiniciada.";
   if (botoesTecidos.some(botao => !botao.disabled)) {
     selecionarTecido(TECIDO_INICIAL);
@@ -720,22 +722,71 @@ function atualizarSelecaoTecido() {
 }
 
 function encontrarTecidoNaPosicao(x, y) {
-  // Primeiro tentar a área exata; depois a margem mais próxima.
+  // Verificar os dois menus
+  const botoes = [
+    ...botoesTecidos,
+    ...botoesCores
+  ];
+
   let candidato = null;
   let menorDistancia = Infinity;
-  for (const botao of botoesTecidos) {
+
+  for (const botao of botoes) {
+
     if (botao.disabled) continue;
+
     const rect = botao.getBoundingClientRect();
+
     if (rect.width <= 0 || rect.height <= 0) continue;
-    const dx = Math.max(rect.left - x, 0, x - rect.right);
-    const dy = Math.max(rect.top - y, 0, y - rect.bottom);
-    const distancia = Math.hypot(dx, dy);
+
+    let distancia;
+
+    // Área circular para as cores
+    if (botao.classList.contains("color-option")) {
+
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+
+      const raio = Math.min(
+        rect.width,
+        rect.height
+      ) / 2;
+
+      distancia = Math.max(
+        0,
+        Math.hypot(x - cx, y - cy) - raio
+      );
+
+    } else {
+
+      // Área retangular para os tecidos
+      const dx = Math.max(
+        rect.left - x,
+        0,
+        x - rect.right
+      );
+
+      const dy = Math.max(
+        rect.top - y,
+        0,
+        y - rect.bottom
+      );
+
+      distancia = Math.hypot(dx, dy);
+    }
+
     if (distancia === 0) return botao;
-    if (distancia <= FABRIC_HOVER_MARGIN && distancia < menorDistancia) {
+
+    if (
+      distancia <= FABRIC_HOVER_MARGIN &&
+      distancia < menorDistancia
+    ) {
+
       candidato = botao;
       menorDistancia = distancia;
     }
   }
+
   return candidato;
 }
 
@@ -785,8 +836,14 @@ function updateFabricDwell() {
 
   if (fabricProgress >= 1) {
     fabricConfirmed = true;
-    // Aplicar apenas uma vez, mesmo que o indicador permaneça na opção.
-    selecionarTecido(opcao.dataset.fabric);
+    // Seleção de um tecido
+    if (opcao.classList.contains("fabric-option")) {
+      selecionarTecido(opcao.dataset.fabric);
+    }
+    // Seleção de uma cor
+    else if (opcao.classList.contains("color-option")) {
+      selecionarCor(opcao);
+    }
   }
 }
 
@@ -795,6 +852,51 @@ function updateFabricDwell() {
 function drawFabricDwell() {
   if (!fabricHover || fabricProgress <= 0) return;
   const rect = fabricHover.getBoundingClientRect();
+
+  // Contorno circular para o menu das cores
+  if (fabricHover.classList.contains("color-option")) {
+
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+
+    const raio = Math.min(
+      rect.width,
+      rect.height
+    ) / 2 + 5;
+
+    const anguloInicial = -Math.PI / 2;
+
+    const anguloFinal =
+      anguloInicial +
+      Math.PI * 2 * fabricProgress;
+
+    const ctx = drawingContext;
+
+    ctx.save();
+
+    ctx.beginPath();
+
+    ctx.strokeStyle = "#2E043F";
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = "round";
+
+    ctx.setLineDash([]);
+
+    ctx.arc(
+      cx,
+      cy,
+      raio,
+      anguloInicial,
+      anguloFinal
+    );
+
+    ctx.stroke();
+
+    ctx.restore();
+
+    return;
+  }
+
   const espaco = 5;
   const x = rect.left - espaco;
   const y = rect.top - espaco;
@@ -879,15 +981,78 @@ document.addEventListener("camisola-pronta", () => {
     botao.disabled = !tecido;
   });
 
-  // Respeitar o tecido inicialmente selecionado no HTML.
   selecionarTecido(TECIDO_INICIAL);
 });
 
-// O menu das cores mantém-se visual até à próxima fase.
-const botoesCores = document.querySelectorAll(".color-option");
-botoesCores.forEach(option => option.addEventListener("click", () => {
-  botoesCores.forEach(item => {
-    item.classList.toggle("selected", item === option);
-    item.setAttribute("aria-pressed", String(item === option));
+// SELEÇÃO DAS CORES
+const botoesCores = Array.from(
+  document.querySelectorAll(".color-option")
+);
+
+const BOTAO_COR_INICIAL = botoesCores.find(
+  botao => botao.classList.contains("selected")
+) || botoesCores[0];
+
+let corSelecionada = null;
+
+function atualizarSelecaoCor() {
+
+  botoesCores.forEach(botao => {
+
+    const selecionado =
+      botao.dataset.color === corSelecionada;
+
+    botao.classList.toggle(
+      "selected",
+      selecionado
+    );
+
+    botao.setAttribute(
+      "aria-pressed",
+      String(selecionado)
+    );
   });
-}));
+}
+
+function selecionarCor(botao, mostrarMensagem = true) {
+
+  if (!botao || !window.alterarCor) return;
+
+  const cor = botao.dataset.color;
+  const nome = botao.getAttribute("aria-label");
+
+  const aplicado = window.alterarCor(cor);
+
+  if (!aplicado) return;
+
+  corSelecionada = cor;
+
+  atualizarSelecaoCor();
+
+  if (mostrarMensagem) {
+
+    estadoTecido("Cor selecionada: " + nome + ".");
+  }
+}
+
+// Permitir também a seleção através do rato
+botoesCores.forEach(botao => {
+
+  botao.disabled = true;
+
+  botao.addEventListener("click", () => {
+
+    selecionarCor(botao);
+  });
+});
+
+// Ativar o menu quando a camisola carregar
+document.addEventListener("camisola-pronta", () => {
+
+  botoesCores.forEach(botao => {
+
+    botao.disabled = false;
+  });
+
+  selecionarCor(BOTAO_COR_INICIAL, false);
+});

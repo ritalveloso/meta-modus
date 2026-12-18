@@ -49,7 +49,11 @@ const malhasCamisola = [];
 const gestorTecidos = criarGestorTecidos();
 
 window.catalogoTecidos = obterCatalogoTecidos();
-window.alterarTecido = id => gestorTecidos.selecionar(malhasCamisola, id);
+window.alterarTecido = id => 
+    gestorTecidos.selecionar(malhasCamisola, id);
+
+window.alterarCor = cor =>
+    gestorTecidos.alterarCor(malhasCamisola, cor);
 
 loader.load(
     "../modelos/manequim_camisola_corte.glb",
