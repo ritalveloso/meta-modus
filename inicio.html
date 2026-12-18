@@ -5,53 +5,38 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Meta-Modus — Início</title>
-
+    <title>meta-modus — Início</title>
     <link rel="stylesheet" href="inicio.css">
-
     <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.11.10/p5.min.js"></script>
 </head>
 
 <body>
-
     <div id="background-container"></div>
-
     <main class="welcome-screen">
-
         <section class="welcome-content">
-
             <h1>
                 A tua criação<br>
                 começa aqui.
             </h1>
-
             <div class="progress-container">
                 <svg class="progress-svg" viewBox="0 0 100 100">
-
                     <circle
                         class="progress-background"
                         cx="50" cy="50" r="44"
                     />
-
                     <circle
                         id="progress-circle"
                         class="progress-foreground"
                         cx="50" cy="50" r="44"
                     />
-
                 </svg>
             </div>
-
         </section>
-
         <section class="interaction-area">
             <p>Aproxima-te para começares.</p>
         </section>
-
     </main>
-
     <script type="module" src="inicio.js"></script>
     <script src="background.js"></script>
-
 </body>
 </html>
