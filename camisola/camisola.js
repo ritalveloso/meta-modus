@@ -752,8 +752,8 @@ function updateFabricDwell() {
   // Não iniciar seleções enquanto existe uma pinça ou um gesto de modelação.
   // Também cancelar se a deteção deixou de receber fotogramas recentes.
   if (!modelReady || !cameraReady || gestureMode !== "idle" ||
-      agora - ultimoResultadoMaos > FABRIC_TRACKING_TIMEOUT_MS ||
-      handTracks.some(hand => hand.pinching)) {
+    agora - ultimoResultadoMaos > FABRIC_TRACKING_TIMEOUT_MS ||
+    handTracks.some(hand => hand.pinching)) {
     resetFabricDwell();
     return;
   }

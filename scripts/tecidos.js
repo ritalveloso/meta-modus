@@ -6,25 +6,25 @@ import * as THREE from "three";
 export const TECIDOS = {
     algodao: {
         nome: "Algodão",
-        cor: "../tecidos/algodao/cor.jpg",
-        normal: null, // "../tecidos/algodao/normal.jpg"
-        roughness: null, // "../tecidos/algodao/roughness.jpg"
+        cor: "../tecidos/algodao/cor.png",
+        normal: null, // "../tecidos/algodao/normal.png"
+        roughness: null, // "../tecidos/algodao/roughness.png"
         repeticao: 4,
         rugosidade: 0.9
     },
     linho: {
         nome: "Linho",
-        cor: "../tecidos/linho/cor.jpg",
-        normal: null, // "../tecidos/linho/normal.jpg"
-        roughness: null, // "../tecidos/linho/roughness.jpg"
+        cor: "../tecidos/linho/cor.png",
+        normal: null, // "../tecidos/linho/normal.png"
+        roughness: null, // "../tecidos/linho/roughness.png"
         repeticao: 4,
         rugosidade: 0.95
     },
     malha: {
         nome: "Malha",
-        cor: "../tecidos/malha/cor.jpg",
-        normal: null, // "../tecidos/malha/normal.jpg"
-        roughness: null, // "../tecidos/malha/roughness.jpg"
+        cor: "../tecidos/malha/cor.png",
+        normal: null, // "../tecidos/malha/normal.png"
+        roughness: null, // "../tecidos/malha/roughness.png"
         repeticao: 4,
         rugosidade: 0.9
     }
@@ -39,26 +39,107 @@ export function obterCatalogoTecidos() {
     ]));
 }
 
+function normalizarTextura(textura) {
+
+    const imagem = textura.image;
+
+    const canvas = document.createElement("canvas");
+
+    canvas.width = imagem.width;
+    canvas.height = imagem.height;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.drawImage(imagem, 0, 0);
+
+    const imageData = ctx.getImageData(
+        0, 0, canvas.width, canvas.height
+    );
+
+    const pixels = imageData.data;
+
+    let soma = 0;
+
+    // Calcular a luminosidade média
+    for (let i = 0; i < pixels.length; i += 4) {
+
+        soma += (
+            pixels[i] +
+            pixels[i + 1] +
+            pixels[i + 2]
+        ) / 3;
+    }
+
+    const media = soma / (pixels.length / 4);
+
+    // CONFIGURAÇÃO DA TEXTURA
+    const LUMINOSIDADE = 238;
+    const CONTRASTE = 0.65;
+
+    // Uniformizar a luminosidade
+    for (let i = 0; i < pixels.length; i += 4) {
+
+        const cinzento = (
+            pixels[i] +
+            pixels[i + 1] +
+            pixels[i + 2]
+        ) / 3;
+
+        const valor = Math.max(
+            0,
+            Math.min(
+                255,
+                LUMINOSIDADE +
+                (cinzento - media) * CONTRASTE
+            )
+        );
+
+        pixels[i] = valor;
+        pixels[i + 1] = valor;
+        pixels[i + 2] = valor;
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    textura.image = canvas;
+    textura.needsUpdate = true;
+
+    return textura;
+}
+
 export function criarGestorTecidos() {
     const loader = new THREE.TextureLoader();
     const cache = new Map();
     let pedidoAtual = 0;
 
     async function carregarMapa(caminho, repeticao, cor = false) {
-        if (!caminho) return null;
-        const url = new URL(caminho, import.meta.url).href;
-        const textura = await loader.loadAsync(url);
 
-        // Alinhar a orientação com as coordenadas UV do GLB.
-        textura.flipY = false;
-        textura.wrapS = THREE.RepeatWrapping;
-        textura.wrapT = THREE.RepeatWrapping;
-        textura.repeat.set(repeticao, repeticao);
-        textura.colorSpace = cor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        textura.needsUpdate = true;
+    if (!caminho) return null;
 
-        return textura;
+    const url = new URL(caminho, import.meta.url).href;
+
+    const textura = await loader.loadAsync(url);
+
+    // Normalizar apenas a textura de cor
+    if (cor) {
+        normalizarTextura(textura);
     }
+
+    textura.flipY = false;
+
+    textura.wrapS = THREE.RepeatWrapping;
+    textura.wrapT = THREE.RepeatWrapping;
+
+    textura.repeat.set(repeticao, repeticao);
+
+    textura.colorSpace = cor
+        ? THREE.SRGBColorSpace
+        : THREE.NoColorSpace;
+
+    textura.needsUpdate = true;
+
+    return textura;
+}
 
     async function carregarTecido(id) {
         if (!Object.hasOwn(TECIDOS, id)) {
@@ -117,7 +198,7 @@ export function criarGestorTecidos() {
             material.metalnessMap = null;
             material.metalness = 0;
             material.roughness = mapas.roughness ? 1 : mapas.conf.rugosidade;
-            material.color.set(0xffffff);
+            material.color.set("#F2E6D5");
             if (material.normalScale) material.normalScale.set(1, 1);
             material.needsUpdate = true;
         }
