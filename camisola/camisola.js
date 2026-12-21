@@ -706,6 +706,7 @@ let pedidoTecido = 0;
 // Tempo de permanência, duração do contorno e tolerância de deteção.
 // Mede-se o tempo real, sem depender dos FPS da câmara.
 const FABRIC_DWELL_MS = 1500; //tempo p/ completar o contorno
+const RESET_DWELL_MS = 2500;
 const FABRIC_TRACKING_TIMEOUT_MS = 600;
 const FABRIC_HOVER_MARGIN = 5;
 let fabricHover = null;
@@ -725,7 +726,8 @@ function encontrarTecidoNaPosicao(x, y) {
   // Verificar os dois menus
   const botoes = [
     ...botoesTecidos,
-    ...botoesCores
+    ...botoesCores,
+    document.getElementById("reset-piece")
   ];
 
   let candidato = null;
@@ -832,17 +834,41 @@ function updateFabricDwell() {
   }
 
   if (fabricConfirmed) return;
-  fabricProgress = constrain((agora - fabricHoverStart) / FABRIC_DWELL_MS, 0, 1);
+  const tempoSelecao = opcao.id === "reset-piece"
+    ? RESET_DWELL_MS
+    : FABRIC_DWELL_MS;
+
+  fabricProgress = constrain(
+    (agora - fabricHoverStart) / tempoSelecao,
+    0,
+    1
+  );
 
   if (fabricProgress >= 1) {
+
     fabricConfirmed = true;
-    // Seleção de um tecido
+
+    // Seleção de tecido
     if (opcao.classList.contains("fabric-option")) {
+
       selecionarTecido(opcao.dataset.fabric);
     }
-    // Seleção de uma cor
+
+    // Seleção de cor
     else if (opcao.classList.contains("color-option")) {
+
       selecionarCor(opcao);
+    }
+
+    // Reiniciar a peça
+    else if (opcao.id === "reset-piece") {
+
+      resetPiece();
+
+      // Evitar reinícios sucessivos sem retirar o dedo
+      fabricHover = opcao;
+      fabricProgress = 1;
+      fabricConfirmed = true;
     }
   }
 }
@@ -902,7 +928,9 @@ function drawFabricDwell() {
   const y = rect.top - espaco;
   const w = rect.width + espaco * 2;
   const h = rect.height + espaco * 2;
-  const r = Math.min(7, w / 2, h / 2);
+  const r = fabricHover.id === "reset-piece"
+    ? Math.min(29, w / 2, h / 2)
+    : Math.min(7, w / 2, h / 2);
 
   const ctx = drawingContext;
   ctx.save();
