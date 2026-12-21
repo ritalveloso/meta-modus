@@ -1,4 +1,4 @@
-const WELCOME_DURATION = 3000;
+const WELCOME_DURATION = 7000;
 const FADE_DURATION = 800;
 
 const content = document.querySelector(".welcome-content");
