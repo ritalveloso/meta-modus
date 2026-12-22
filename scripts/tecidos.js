@@ -111,7 +111,7 @@ export function criarGestorTecidos() {
     const loader = new THREE.TextureLoader();
     const cache = new Map();
     let pedidoAtual = 0;
-    let corAtual = "#F2E6D5";
+    let corAtual = "#FFFDF2"; // Cor inicial (off-white)
 
     async function carregarMapa(caminho, repeticao, cor = false) {
 
